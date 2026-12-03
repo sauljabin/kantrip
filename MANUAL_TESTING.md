@@ -20,7 +20,7 @@ Install the candidate in isolation, so your own Kantrip stays untouched:
 
 ```bash
 uv build --clear
-pipx install --suffix=-qa dist/kantrip-*.whl
+pipx install --force --suffix=-qa dist/kantrip-*.whl
 alias kantrip=kantrip-qa
 ```
 
@@ -46,7 +46,9 @@ never print it in the terminal.
 The vault sections use your real vault. Use a spare account or a live USB
 session if you don't want to recreate yours.
 
-Clean up at the end:
+Clean up at the end. pipx upgrades `kantrip-qa` from the wheel's path, so once
+`uv build --clear` deletes that wheel, a leftover install makes
+`pipx upgrade-all` fail:
 
 ```bash
 rm -rf "$QA"
