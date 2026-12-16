@@ -23,7 +23,7 @@ metadata:
 spec:
   kafka:
     version: ${KAFKA_VERSION}
-    metadataVersion: 4.3-IV0
+    metadataVersion: 4.4-IV2
     listeners:
       - name: plaintext
         port: 9092

@@ -154,12 +154,12 @@ class TestSandbox(unittest.TestCase):
     def test_pins_current_components(self) -> None:
         versions = load_versions(VERSIONS_FILE)
 
-        self.assertEqual("1.2.0", versions["STRIMZI_VERSION"])
-        self.assertEqual("v1.21.1", versions["CERT_MANAGER_VERSION"])
-        self.assertEqual("26.7.0", versions["KEYCLOAK_VERSION"])
-        self.assertEqual("4.3.1", versions["KAFKA_VERSION"])
-        self.assertEqual("3.3.3", versions["APICURIO_VERSION"])
-        self.assertEqual("8.3.1", versions["SCHEMA_REGISTRY_VERSION"])
+        self.assertEqual("1.4.0", versions["STRIMZI_VERSION"])
+        self.assertEqual("v1.21.3", versions["CERT_MANAGER_VERSION"])
+        self.assertEqual("26.8.3", versions["KEYCLOAK_VERSION"])
+        self.assertEqual("4.4.0", versions["KAFKA_VERSION"])
+        self.assertEqual("3.4.1", versions["APICURIO_VERSION"])
+        self.assertEqual("8.4.1", versions["SCHEMA_REGISTRY_VERSION"])
 
     def test_kind_binds_every_endpoint_to_loopback(self) -> None:
         config = yaml.safe_load(KIND_CONFIG.read_text(encoding="utf-8"))
