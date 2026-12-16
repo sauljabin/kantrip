@@ -278,7 +278,7 @@ dedicated-keychain model as aws-vault. `security create-keychain` and
   Ctrl-C leaves the vault locked and reports a cancellation.
 
 File keychains and `SecKeychain*` are deprecated but still work on macOS 27;
-the macOS CI job would catch their removal.
+the `vault-macos` E2E job would catch their removal.
 
 ### Linux Secret Service vault
 

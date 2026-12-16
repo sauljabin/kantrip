@@ -13,11 +13,15 @@
 - Importing `kantrip` has no filesystem, logging, console, or network side
   effects. Keep behavior independent from Rich.
 - Support Linux and macOS on Python 3.11 through 3.15 in product, development,
-  docs, and CI, with portable paths, permissions, signals, terminals, and shell
-  instructions. CI tests only 3.11 and 3.15; never add an intermediate version,
-  and single-version jobs, E2E included, use one of the two. Releases also run
-  the Compatibility workflow: E2E at each Java floor in `kantrip/adapters.py` and
-  on Python 3.11; a unit test keeps its rows on those floors.
+  and docs, with portable paths, permissions, signals, terminals, and shell
+  instructions. Hosted macOS runners often fail to start, so unit CI runs on
+  Linux only: unit tests reach macOS code through fakes or a patched
+  `sys.platform`, and the `vault-macos` E2E job is the only macOS CI job, for
+  the real Keychain. CI tests only 3.11 and 3.15; never add an intermediate
+  version, and single-version jobs, E2E included, use one of the two. Releases
+  also run the Compatibility workflow: E2E at each Java floor in
+  `kantrip/adapters.py` and on Python 3.11; a unit test keeps its rows on those
+  floors.
 - Kantrip is scoped to profile storage, secret resolution, temporary client
   configuration, and supervising the active execution. It is not a process
   manager, global context selector, or Kafka client replacement.
