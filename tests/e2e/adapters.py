@@ -51,6 +51,8 @@ DEFAULT_REGISTRY_URL = "http://localhost:8081"
 USER_CLIENT_CONFIGS = (Path(".kaf") / "config", Path(".config") / "kafui" / "config.yaml")
 # A cluster the kafui E2E home defines in both files; it must never join a session.
 DECOY_CLUSTER = "decoy-from-user-settings"
+# kaf 1.0 keeps its record cache in `dirs::cache_dir()/kaf/records`.
+KAF_MACOS_RECORDS = Path("Library") / "Caches" / "kaf" / "records"
 KAFKA_COMMANDS = {
     "topics": KAFKA_TOPICS_EXECUTABLES,
     "producer": KAFKA_CONSOLE_PRODUCER_EXECUTABLES,
@@ -461,13 +463,25 @@ def _check_kaf_operations(
         environment,
         input_text=f"{marker}\n",
     )
-    output = _check(
-        console,
-        "kaf: consume records",
-        _kantrip(profile, "kaf", "consume", topic, "--offset", "oldest"),
-        environment,
-    )
-    _require_topic(marker, output, "kaf")
+    with tempfile.TemporaryDirectory(prefix="kantrip-kaf-cache-") as directory:
+        home = Path(directory)
+        # kaf caches below XDG_CACHE_HOME on Linux and HOME/Library/Caches on macOS.
+        cache_environment = {**environment, "HOME": str(home), "XDG_CACHE_HOME": str(home / "xdg")}
+        output = _check(
+            console,
+            "kaf: consume records with the record cache requested",
+            _kantrip(profile, "kaf", "--cache", "on", "consume", topic, "--offset", "oldest"),
+            cache_environment,
+        )
+        _require_topic(marker, output, "kaf")
+        cached = [
+            path
+            for records in (home / "xdg" / "kaf" / "records", home / KAF_MACOS_RECORDS)
+            if records.exists()
+            for path in records.rglob("*")
+        ]
+        if cached:
+            raise SmokeFailure(f"kaf cached the session's records: {sorted(map(str, cached))}")
     if user_config_state(environment) != user_config:
         raise SmokeFailure("kaf changed the user's kaf or kafui config")
 

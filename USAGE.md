@@ -959,9 +959,11 @@ session's private configuration in another client's settings. kaf also reads
 `KAF_*` variables, such as `KAF_BROKERS` or `KAF_CLUSTER`, so Kantrip removes
 them before kaf starts. Your own `~/.kaf/config` is never read or changed.
 
-kaf keeps a cache of the records it reads in your cache directory, keyed by
-Kafka cluster ID, as it does outside Kantrip. Pass `--cache off` to keep a
-session's records out of it, and run `kaf cache clear` to remove them.
+Outside Kantrip, kaf keeps a cache of the records it reads in your cache
+directory. Kantrip turns that cache off for the session's cluster, so the
+records a session reads never reach it, whatever `--cache` says, and
+`kaf cache warm` fails. `kaf cache ls` and `kaf cache clear` still show and
+remove records kaf cached outside Kantrip.
 
 When the profile has a Registry, kaf decodes Avro records in `consume` and
 encodes JSON input as Avro with `produce --avro-schema-id`:

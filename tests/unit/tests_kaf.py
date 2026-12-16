@@ -107,7 +107,7 @@ class TestKafSession(KafSessionTestCase):
         self.assertEqual(
             {
                 "current-cluster": "kantrip",
-                "clusters": [{"name": "kantrip", "brokers": ["localhost:9092"]}],
+                "clusters": [{"name": "kantrip", "brokers": ["localhost:9092"], "cache": False}],
             },
             observed["config"],
         )
@@ -485,7 +485,10 @@ class TestKafArgumentPolicy(unittest.TestCase):
             ["-v", "topics"],
             ["-vv", "-o", "json", "--no-headers", "topics"],
             ["--color", "always", "--columns", "name,partitions", "--sort", "-name", "topics"],
+            # The config's `cache: false` wins over every `--cache` mode.
             ["--cache", "off", "consume", "orders"],
+            ["--cache", "on", "consume", "orders"],
+            ["--cache=auto", "group", "peek", "group"],
             ["consume", "orders", "-f", "-g", "group", "--offset", "oldest"],
             ["consume", "orders", "-n", "10", "-ojsonl", "-kbob"],
             ["consume", "config"],

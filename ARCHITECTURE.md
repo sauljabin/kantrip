@@ -437,7 +437,8 @@ name branches, and both launch paths apply the same argument policy.
   kafui creates its log directory as `0750` and files as `0640`, which session
   cleanup refuses to remove, so a direct kafui child runs under the adapter's
   `umask` of `077` and the shim sets the same mask. kaf 1.0 and kafui read
-  one YAML limited to kaf 0.2's fields. Its SASL `version: 1`, which kaf 1.0
+  one YAML limited to kaf 0.2's fields plus `cache: false`, which kafui's kaf 0.2
+  decoder ignores. Its SASL `version: 1`, which kaf 1.0
   ignores, makes kafui's sarama wrap the exchange in SaslAuthenticate (Kafka
   1.0+) instead of sending the raw SaslHandshake v0 frames that some brokers and
   Kafka proxies refuse. kaf 1.0 resolves a secret that starts with `env:`,
@@ -446,6 +447,18 @@ name branches, and both launch paths apply the same argument policy.
   starts with one, and kaf and kafui refuse it. kaf, kafui, and kcl can't
   decrypt PEM keys, so an encrypted mTLS key gets a decrypted private session
   copy.
+- **kaf record cache.** kaf 1.0 caches the records it reads in the user's cache
+  directory, keyed by Kafka cluster ID rather than by configuration or
+  credentials, so two profiles for one cluster would read each other's cached
+  records, and a session would leave records behind. The session's cluster entry
+  sets `cache: false`, which kaf honors before any `--cache` mode, so no
+  session record reaches the disk. The configuration is the only switch:
+  Kantrip removes `KAF_*`, so `KAF_CACHE=off` can't be used. `--cache` stays
+  allowed because no value can turn the cache back on, and kaf's default is
+  already `auto`, so refusing `--cache on` or `auto` would refuse a command that
+  runs exactly like the bare one. kaf itself refuses `kaf cache warm` for such a
+  cluster; `kaf cache ls` and `clear` still show and remove records kaf cached
+  outside Kantrip.
 
 | Client family | Rejected (the profile owns them) | Kept (runtime choices) |
 | --- | --- | --- |

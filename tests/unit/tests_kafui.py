@@ -37,6 +37,19 @@ PROFILE: dict[str, Any] = {
         "auth": {"type": "none"},
     },
 }
+# kaf v0.2.9 (pkg/config/config.go): the YAML names of the Cluster fields kafui reads.
+KAF_0_2_CLUSTER_FIELDS = frozenset(
+    {
+        "name",
+        "version",
+        "brokers",
+        "SASL",
+        "TLS",
+        "security-protocol",
+        "schema-registry-url",
+        "schema-registry-credentials",
+    }
+)
 KAFUI_MODULE = "path\tgithub.com/Benny93/kafui\nmod\tgithub.com/Benny93/kafui\t{version}\t\n"
 
 
@@ -134,7 +147,7 @@ class TestKafuiSession(KafuiSessionTestCase):
         self.assertEqual(
             {
                 "current-cluster": "kantrip",
-                "clusters": [{"name": "kantrip", "brokers": ["localhost:9092"]}],
+                "clusters": [{"name": "kantrip", "brokers": ["localhost:9092"], "cache": False}],
             },
             observed["config"],
         )
@@ -213,6 +226,51 @@ class TestKafuiSession(KafuiSessionTestCase):
         self.assertEqual(str(session / "client-unencrypted.key"), cluster["TLS"]["clientkeyfile"])
         self.assertEqual(pki.client_key, observed["files"]["client-unencrypted.key"])
         self.assertNotIn("kafka-client.key", observed["files"])
+
+    def test_cluster_keys_are_kaf_0_2_fields_or_the_cache_switch(self) -> None:
+        # kafui v0.1.38 reads the file with kaf v0.2.9's config.ReadConfig, a
+        # yaml.v2 decoder without SetStrict: it ignores kaf 1.0's `cache`, and
+        # every other key must be one of kaf 0.2's Cluster fields.
+        pki = synthetic_pki()
+        cases = (
+            (None, None),
+            (
+                KafkaConnection(
+                    ("broker.invalid:9094",),
+                    "tls",
+                    pki.ca,
+                    "scram-sha-512",
+                    username="synthetic-user",
+                    password=Secret("synthetic-password"),
+                ),
+                RegistryConnection(
+                    "confluent",
+                    "https://registry.invalid",
+                    "",
+                    "basic",
+                    username="synthetic-user",
+                    password=Secret("synthetic-password"),
+                ),
+            ),
+            (
+                KafkaConnection(
+                    ("broker.invalid:9095",),
+                    "tls",
+                    pki.ca,
+                    "mtls",
+                    client_certificate=pki.client_certificate,
+                    private_key=Secret(pki.client_key),
+                ),
+                None,
+            ),
+        )
+        for resolved, registry in cases:
+            with self.subTest(auth_type=resolved.auth_type if resolved else "none"):
+                observed = self.run_kafui(["kafui", "health"], resolved, registry)
+
+                cluster = observed["config"]["clusters"][0]
+                self.assertIs(False, cluster["cache"])
+                self.assertLessEqual(set(cluster) - {"cache"}, KAF_0_2_CLUSTER_FIELDS)
 
     def test_oauth_fails_before_launch(self) -> None:
         resolved = KafkaConnection(

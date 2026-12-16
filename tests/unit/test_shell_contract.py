@@ -263,6 +263,8 @@ class VerifyInteractiveShellContract(unittest.TestCase):
             self.assertEqual([], record["kaf_variables"])
             self.assertNotEqual("/dev/null", record["home"])
             self.assertIn("current-cluster: kantrip\n", record["config_contents"])
+            # kaf 1.0 keeps no record of the session in the user's cache directory.
+            self.assertIn("  cache: false\n", record["config_contents"])
             self.assertIn(
                 "schema-registry-url: http://registry.invalid:8081\n",
                 record["config_contents"],

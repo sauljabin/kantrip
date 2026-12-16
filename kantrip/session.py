@@ -528,6 +528,11 @@ def _plan_kaf_config(
     most have no kaf mapping; the capability gate refuses kaf before launch. A
     Kafka password that kaf would read as a secret reference gets none either,
     so kaf and kafui refuse it when they launch.
+
+    `cache: false` turns off kaf 1.0's record cache for the cluster, whatever
+    `--cache` says: the cache lives in the user's cache directory, keyed by
+    Kafka cluster ID, so profiles for one cluster would share its records.
+    kafui reads the file with kaf 0.2's non-strict decoder, which ignores it.
     """
     if kafka.auth_type == "oauth" or not kaf_reads_literally(kafka.password):
         return None
@@ -546,7 +551,7 @@ def _plan_kaf_config(
         raise SessionError(str(error)) from error
     document = {
         "current-cluster": KAF_CLUSTER_NAME,
-        "clusters": [{"name": KAF_CLUSTER_NAME, **cluster, **registry_fields}],
+        "clusters": [{"name": KAF_CLUSTER_NAME, **cluster, **registry_fields, "cache": False}],
     }
     return files.plan(
         KAF_CONFIG_FILENAME,
