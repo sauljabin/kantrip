@@ -762,6 +762,53 @@ pre {
   color: var(--warning);
 }
 
+/* Star buttons link to the repository. */
+.star-button {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0.2rem 0.7rem;
+  color: var(--fg);
+  font: 0.9rem var(--mono);
+  text-decoration: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.star-button:hover {
+  color: var(--fg);
+  border-color: var(--link);
+}
+
+.star-button .icon-star {
+  color: var(--warning);
+}
+
+.star-button:hover .icon-star {
+  fill: currentColor;
+}
+
+.star {
+  text-align: center;
+}
+
+.star-cta {
+  min-height: 2.75rem;
+  padding-inline: 1.25rem;
+  font-size: 1rem;
+  border-color: var(--accent);
+}
+
+.star-cta:hover {
+  color: var(--bg);
+  background: var(--accent);
+}
+
+.star-cta:hover .icon-star {
+  color: inherit;
+}
+
 /* Thanks: copies of the README badges, which draw their own colors. */
 .thanks {
   text-align: center;
