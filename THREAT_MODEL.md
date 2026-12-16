@@ -421,6 +421,10 @@ Controls:
   under `umask 077`, so its log and anything it saves in that home stay private
   and are removed with the session. kaf 1.0 reads and writes only the private
   file its `--config` names, and every `kaf config` command is rejected.
+- Set `cache: false` in kaf's session cluster entry, which no `--cache` mode
+  overrides, so kaf 1.0 writes none of the records a session reads to the user's
+  cache directory. That cache is keyed by Kafka cluster ID, so profiles for one
+  cluster would otherwise read each other's cached records.
 - Write no kaf configuration when a password starts with a prefix that kaf 1.0
   resolves as a secret reference (`env:`, `cmd:`, `keyring:`, `k8s-secret:`), so
   a password never becomes a command or a lookup.
@@ -433,9 +437,7 @@ Controls:
 Residual risk: a malicious executable already present at the resolved path or
 malicious startup code can exfiltrate connection material. In its private home,
 kafui runs with its defaults, so its startup release check contacts the GitHub
-API even if the user turned it off in their own kafui settings. kaf keeps the
-records it reads in the user's cache directory, keyed by Kafka cluster ID, so
-profiles for one cluster share them; `--cache off` keeps a session's records out.
+API even if the user turned it off in their own kafui settings.
 Shim restoration prevents accidental bypass; it cannot make hostile
 user-controlled shell code safe.
 
