@@ -359,6 +359,17 @@ def librdkafka_properties(
     return properties
 
 
+# kaf 1.0 resolves a secret that starts with one of these prefixes (an
+# environment variable, a command, the OS keychain, or a Kubernetes Secret) and
+# has no escape for a literal one.
+KAF_SECRET_REFERENCE_PREFIXES = ("env:", "cmd:", "keyring:", "k8s-secret:")
+
+
+def kaf_reads_literally(secret: Secret | None) -> bool:
+    """Return whether kaf takes `secret` as written instead of as a reference."""
+    return secret is None or not secret.reveal().startswith(KAF_SECRET_REFERENCE_PREFIXES)
+
+
 def kaf_cluster(
     connection: KafkaConnection,
     *,
@@ -366,13 +377,14 @@ def kaf_cluster(
     client_certificate_location: Path | None = None,
     private_key_location: Path | None = None,
 ) -> dict[str, Any]:
-    """Render one kaf v0.2.14 cluster entry; kaf has no native mapping for OAuth.
+    """Render one cluster entry that kaf 1.0 and kafui (kaf 0.2's reader) both read.
 
-    kaf ignores a client certificate on `SASL_SSL`, so mTLS keeps its TLS block
-    without a security protocol, and verification stays on in every TLS case.
-    SASL version 1 makes sarama wrap the exchange in SaslAuthenticate (Kafka 1.0+);
-    its default, SaslHandshake v0 with raw SASL frames, is refused by brokers and
-    proxies that dropped it.
+    Kantrip has no kaf mapping for OAuth. kaf 0.2 ignores a client certificate on
+    `SASL_SSL`, so mTLS keeps its TLS block without a security protocol, which
+    both read as SSL, and verification stays on in every TLS case. SASL version 1,
+    which kaf 1.0 ignores, makes kafui's sarama wrap the exchange in
+    SaslAuthenticate (Kafka 1.0+); its default, SaslHandshake v0 with raw SASL
+    frames, is refused by brokers and proxies that dropped it.
     """
     _validate_render_transport(connection)
     cluster: dict[str, Any] = {"brokers": list(connection.bootstrap_servers)}
@@ -387,6 +399,8 @@ def kaf_cluster(
     if connection.auth_type in {"plain", "scram-sha-256", "scram-sha-512"}:
         if connection.username is None or connection.password is None:
             raise KafkaProfileError("Kafka password credentials are not resolved")
+        if not kaf_reads_literally(connection.password):
+            raise KafkaProfileError("kaf would read the Kafka password as a secret reference")
         cluster["security-protocol"] = "SASL_SSL"
         cluster["SASL"] = {
             "mechanism": connection.auth_type.upper(),
@@ -795,6 +809,7 @@ __all__ = [
     "CA_BUNDLE_FILENAME",
     "CLIENT_CERTIFICATE_FILENAME",
     "CLIENT_KEY_FILENAME",
+    "KAF_SECRET_REFERENCE_PREFIXES",
     "MAX_CA_BUNDLE_BYTES",
     "MAX_CLIENT_PEM_BYTES",
     "OAUTH_CA_BUNDLE_FILENAME",
@@ -802,6 +817,7 @@ __all__ = [
     "KafkaProfileError",
     "java_properties",
     "kaf_cluster",
+    "kaf_reads_literally",
     "kafka_connection",
     "kcl_config",
     "librdkafka_properties",

@@ -283,7 +283,7 @@ class TestKafuiRegistry(KafuiSessionTestCase):
                     username="synthetic-user",
                     password=Secret("synthetic-password"),
                 ),
-                "kafui trusts only the system CA store for the Registry",
+                "kafui gets the Registry with system CA trust only",
             ),
             (
                 RegistryConnection(

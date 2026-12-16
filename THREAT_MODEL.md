@@ -413,12 +413,17 @@ Controls:
   than constructed shell commands.
 - Reject bootstrap, config-path, TLS, authentication, Registry, and other
   connection overrides covered by each adapter contract.
-- Run clients that read their own configuration from the home directory away
-  from it: kaf with `HOME=/dev/null`, and kafui with an empty private session
-  `HOME` and `XDG_CONFIG_HOME`, so a cluster or credential from the user's kaf
-  or kafui settings never joins the session. kafui runs under `umask 077`, so
-  its log and anything it saves in that home stay private and are removed with
-  the session.
+- Remove the variables through which a client picks another connection: kcl's
+  `KCL_*` and kaf's `KAF_*`, which include kaf's tunnel and Kubernetes discovery.
+- Run kafui, which reads its own configuration from the home directory, with an
+  empty private session `HOME` and `XDG_CONFIG_HOME`, so a cluster or credential
+  from the user's kaf or kafui settings never joins the session. kafui runs
+  under `umask 077`, so its log and anything it saves in that home stay private
+  and are removed with the session. kaf 1.0 reads and writes only the private
+  file its `--config` names, and every `kaf config` command is rejected.
+- Write no kaf configuration when a password starts with a prefix that kaf 1.0
+  resolves as a secret reference (`env:`, `cmd:`, `keyring:`, `k8s-secret:`), so
+  a password never becomes a command or a lookup.
 - Version-gate Java custom PEM trust and client identities, and reject unsupported
   adapter/mechanism combinations before launch.
 - Load normal interactive-shell startup files, then remove supported-client
@@ -428,9 +433,11 @@ Controls:
 Residual risk: a malicious executable already present at the resolved path or
 malicious startup code can exfiltrate connection material. In its private home,
 kafui runs with its defaults, so its startup release check contacts the GitHub
-API even if the user turned it off in their own kafui settings. Shim restoration
-prevents accidental bypass; it cannot make hostile user-controlled shell code
-safe.
+API even if the user turned it off in their own kafui settings. kaf keeps the
+records it reads in the user's cache directory, keyed by Kafka cluster ID, so
+profiles for one cluster share them; `--cache off` keeps a session's records out.
+Shim restoration prevents accidental bypass; it cannot make hostile
+user-controlled shell code safe.
 
 ### Network interception and endpoint substitution
 

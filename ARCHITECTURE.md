@@ -426,8 +426,9 @@ name branches, and both launch paths apply the same argument policy.
 - **Native injection.** Java tools get `--bootstrap-server` and their config-file
   option (Registry consoles also `schema.registry.url`); kcat reads
   `KCAT_CONFIG` and gets `-r` only for Avro; Kaskade gets `--config-file`; kaf gets
-  `--config` with `HOME=/dev/null`, because it saves its configuration to
-  `~/.kaf/config`; kcl reads a private TOML file through `KCL_CONFIG_PATH` with
+  `--config` with inherited `KAF_*` variables removed, because they override the
+  cluster, brokers, Registry, tunnel, and configuration, and `KAF_KUBECTL_PLUGIN`
+  makes it discover clusters in Kubernetes; kcl reads a private TOML file through `KCL_CONFIG_PATH` with
   inherited `KCL_*` variables removed, and its `${` is escaped as `$${`. kafui
   gets kaf's configuration through `--config`, but with an empty private session
   `HOME` and `XDG_CONFIG_HOME` instead of `/dev/null`: it reads
@@ -435,10 +436,14 @@ name branches, and both launch paths apply the same argument policy.
   credentials, and treats any read error other than a missing file as fatal.
   kafui creates its log directory as `0750` and files as `0640`, which session
   cleanup refuses to remove, so a direct kafui child runs under the adapter's
-  `umask` of `077` and the shim sets the same mask. The kaf YAML sets SASL
-  `version: 1`, so sarama, which kaf and kafui share, wraps the exchange in
-  SaslAuthenticate (Kafka 1.0+) instead of sending the raw SaslHandshake v0
-  frames that some brokers and Kafka proxies refuse. kaf, kafui, and kcl can't
+  `umask` of `077` and the shim sets the same mask. kaf 1.0 and kafui read
+  one YAML limited to kaf 0.2's fields. Its SASL `version: 1`, which kaf 1.0
+  ignores, makes kafui's sarama wrap the exchange in SaslAuthenticate (Kafka
+  1.0+) instead of sending the raw SaslHandshake v0 frames that some brokers and
+  Kafka proxies refuse. kaf 1.0 resolves a secret that starts with `env:`,
+  `cmd:`, `keyring:`, or `k8s-secret:` and has no escape for a literal one, so a
+  session writes no kaf YAML for a profile whose Kafka or Registry password
+  starts with one, and kaf and kafui refuse it. kaf, kafui, and kcl can't
   decrypt PEM keys, so an encrypted mTLS key gets a decrypted private session
   copy.
 
@@ -448,7 +453,7 @@ name branches, and both launch paths apply the same argument policy.
 | Confluent Registry consoles | Kafka and Registry files and URLs, alternate formatter or reader files, profile-owned format properties | `group.id`, presentation properties |
 | `kcat`/`kafkacat` | `-b`, `-F`, `-r`, arbitrary `-X` | `-X group.id`, `-X broker.address.family` |
 | Kaskade | Bootstrap, Registry, config-file options, arbitrary `--kafka` | `--kafka group.id`, `--kafka broker.address.family` |
-| kaf | `--config`, `-b`, `-c`, `--schema-registry`, `kaf config` | Resource, format, and output options |
+| kaf | `--config`, `-b`, `-c`, `--schema-registry`, `--via`, `--kube-context`, `--kube-namespace`, `KAF_*`, `kaf config`, `k8s`, `desktop`, `mcp install` | Resource, format, output, `-y`, and `--cache` options; `ui`, `mcp`, `doctor` |
 | kafui | `--config`, `-b`, `-c`, `--schema-registry` | `--read-only`, `--topic`, `--resource`, `--metrics-listen`, `health`, `get` |
 | kcl | `-B`, `-R`, `-C`, `--config-path`, `--no-config-file`, `--config-env-prefix`, `-X` keys, `KCL_*`, `kcl profile` | `-X` timeouts, `help`, `list`; resource, format, and output options |
 

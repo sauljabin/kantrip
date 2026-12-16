@@ -209,6 +209,10 @@
 - Client specifics that the options don't show:
   - kcat reads `KCAT_CONFIG` and gets the plain Registry URL through `-r` for
     Avro.
+  - kaf gets `--config` and runs without inherited `KAF_*` variables. Its YAML
+    keeps to kaf 0.2's fields, which kafui also reads; a password starting with
+    `env:`, `cmd:`, `keyring:`, or `k8s-secret:`, which kaf 1.0 resolves as a
+    reference, gets no YAML.
   - kafui reads kaf's YAML under an empty private session `HOME` and
     `XDG_CONFIG_HOME` (never `/dev/null`, which it treats as fatal) with a `077`
     umask, so session cleanup accepts what it writes.

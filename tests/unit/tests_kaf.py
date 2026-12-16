@@ -12,9 +12,9 @@ from unittest.mock import patch
 import yaml
 
 from kantrip.adapter_policy import AdapterError, check_kaf_arguments
-from kantrip.kafka import KafkaConnection
+from kantrip.kafka import KafkaConnection, KafkaProfileError, kaf_cluster
 from kantrip.oauth import OAuthConnection
-from kantrip.registry import RegistryConnection
+from kantrip.registry import RegistryConnection, RegistryProfileError, kaf_registry_fields
 from kantrip.secret_value import Secret
 from kantrip.session import SessionError, run_profile_session
 from tests.unit.client_versions import use_supported_client_versions
@@ -47,6 +47,7 @@ class KafSessionTestCase(unittest.TestCase):
         arguments: list[str],
         resolved: KafkaConnection | None = None,
         registry: RegistryConnection | None = None,
+        environment: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         observed: dict[str, Any] = {}
 
@@ -58,6 +59,7 @@ class KafSessionTestCase(unittest.TestCase):
             observed.update(
                 arguments=command,
                 home=environment.get("HOME"),
+                kaf_variables=[name for name in environment if name.startswith("KAF_")],
                 config=yaml.safe_load(config.read_text(encoding="utf-8")),
                 mode=stat.S_IMODE(config.stat().st_mode),
                 session=session,
@@ -77,7 +79,7 @@ class KafSessionTestCase(unittest.TestCase):
                 "local",
                 PROFILE,
                 arguments,
-                environment={"HOME": "/Users/someone"},
+                environment={"HOME": "/Users/someone", **(environment or {})},
                 resolved_kafka=resolved,
                 resolved_registry=registry,
             )
@@ -86,8 +88,17 @@ class KafSessionTestCase(unittest.TestCase):
 
 
 class TestKafSession(KafSessionTestCase):
-    def test_plaintext_profile_is_the_only_cluster_and_home_is_unwritable(self) -> None:
-        observed = self.run_kaf(["kaf", "topics"])
+    def test_plaintext_profile_is_the_only_cluster_and_kaf_variables_are_stripped(self) -> None:
+        observed = self.run_kaf(
+            ["kaf", "topics"],
+            environment={
+                "KAF_BROKERS": "other.invalid:9092",
+                "KAF_CLUSTER": "other",
+                "KAF_CONFIG": "/Users/someone/.kaf/other",
+                "KAF_KUBECTL_PLUGIN": "1",
+                "KAF_VIA": "socks5://proxy.invalid:1080",
+            },
+        )
 
         session = observed["session"]
         self.assertEqual(
@@ -101,8 +112,9 @@ class TestKafSession(KafSessionTestCase):
             observed["config"],
         )
         self.assertEqual(0o600, observed["mode"])
-        # kaf saves to $HOME/.kaf/config whatever --config names; this home fails the save.
-        self.assertEqual("/dev/null", observed["home"])
+        self.assertEqual([], observed["kaf_variables"])
+        # kaf 1.0 writes only the file --config names, so it keeps the user's home.
+        self.assertEqual("/Users/someone", observed["home"])
         self.assertFalse(session.exists())
 
     def test_scram_uses_sasl_ssl_with_the_private_ca_and_verification_on(self) -> None:
@@ -121,8 +133,8 @@ class TestKafSession(KafSessionTestCase):
         cluster = observed["config"]["clusters"][0]
         ca_path = str(observed["session"] / "kafka-ca.pem")
         self.assertEqual("SASL_SSL", cluster["security-protocol"])
-        # SASL version 1 wraps the exchange in SaslAuthenticate; brokers and proxies
-        # that dropped SaslHandshake v0 refuse sarama's default raw frames.
+        # kaf 1.0 ignores SASL version 1; kafui's sarama wraps the exchange in
+        # SaslAuthenticate, as brokers and proxies that dropped SaslHandshake v0 need.
         self.assertEqual(
             {
                 "mechanism": "SCRAM-SHA-512",
@@ -210,6 +222,29 @@ class TestKafSession(KafSessionTestCase):
             )
         run.assert_not_called()
 
+    def test_passwords_kaf_reads_as_references_fail_before_launch(self) -> None:
+        for prefix in ("env:", "cmd:", "keyring:", "k8s-secret:"):
+            resolved = KafkaConnection(
+                ("broker.invalid:9094",),
+                "tls",
+                auth_type="scram-sha-512",
+                username="synthetic-user",
+                password=Secret(f"{prefix}synthetic-password"),
+            )
+            with (
+                self.subTest(prefix=prefix),
+                patch("kantrip.session.shutil.which", return_value="/opt/bin/kaf"),
+                patch("kantrip.session._run_child") as run,
+                self.assertRaisesRegex(
+                    SessionError, "kaf reads a password that starts with env:, cmd:"
+                ) as raised,
+            ):
+                run_profile_session(
+                    "local", PROFILE, ["kaf", "topics"], environment={}, resolved_kafka=resolved
+                )
+            run.assert_not_called()
+            self.assertNotIn("synthetic-password", str(raised.exception))
+
     def test_connection_overrides_fail_before_launch(self) -> None:
         with (
             patch("kantrip.session.shutil.which", return_value="/opt/bin/kaf"),
@@ -253,6 +288,46 @@ class TestKafRegistry(KafSessionTestCase):
         self.assertEqual(0o600, observed["mode"])
         self.assertNotIn("synthetic-password", " ".join(observed["arguments"]))
 
+    def test_a_registry_password_kaf_reads_as_a_reference_fails_before_launch(self) -> None:
+        registry = RegistryConnection(
+            "confluent",
+            "https://registry.invalid",
+            "",
+            "basic",
+            username="synthetic-user",
+            password=Secret("cmd:synthetic-password"),
+        )
+        with (
+            patch("kantrip.session.shutil.which", return_value="/opt/bin/kaf"),
+            patch("kantrip.session._run_child") as run,
+            self.assertRaisesRegex(SessionError, "kaf reads a password that starts with env:"),
+        ):
+            run_profile_session(
+                "local", PROFILE, ["kaf", "topics"], environment={}, resolved_registry=registry
+            )
+        run.assert_not_called()
+
+    def test_renderers_never_write_a_password_kaf_reads_as_a_reference(self) -> None:
+        kafka = KafkaConnection(
+            ("broker.invalid:9094",),
+            "tls",
+            auth_type="plain",
+            username="synthetic-user",
+            password=Secret("keyring:kaf/synthetic"),
+        )
+        registry = RegistryConnection(
+            "confluent",
+            "https://registry.invalid",
+            "",
+            "basic",
+            username="synthetic-user",
+            password=Secret("env:SYNTHETIC_PASSWORD"),
+        )
+        with self.assertRaisesRegex(KafkaProfileError, "as a secret reference"):
+            kaf_cluster(kafka)
+        with self.assertRaisesRegex(RegistryProfileError, "as a secret reference"):
+            kaf_registry_fields(registry)
+
     def test_registries_kaf_cannot_reach_safely_fail_before_launch(self) -> None:
         pki = synthetic_pki()
         cases = (
@@ -270,7 +345,7 @@ class TestKafRegistry(KafSessionTestCase):
                     username="synthetic-user",
                     password=Secret("synthetic-password"),
                 ),
-                "kaf trusts only the system CA store for the Registry",
+                "kaf gets the Registry with system CA trust only",
             ),
             (
                 RegistryConnection(
@@ -313,7 +388,7 @@ class TestKafRegistry(KafSessionTestCase):
 
 
 class TestKafShim(KafSessionTestCase):
-    def test_interactive_shim_selects_the_config_under_an_unwritable_home(self) -> None:
+    def test_interactive_shim_strips_kaf_variables_and_selects_the_config(self) -> None:
         observed: dict[str, Any] = {}
 
         def find_executable(executable: str, **options: object) -> str | None:
@@ -340,9 +415,9 @@ class TestKafShim(KafSessionTestCase):
             )
 
         config = observed["session"] / "kaf.yaml"
-        self.assertIn(
-            f'HOME=/dev/null exec /opt/bin/kaf --config {config} "$@"', observed["contents"]
-        )
+        self.assertIn(f'\nexec /opt/bin/kaf --config {config} "$@"', observed["contents"])
+        self.assertIn("s/^\\(KAF_[A-Za-z0-9_]*\\)=.*/\\1/p", observed["contents"])
+        self.assertNotIn("HOME=", observed["contents"])
         self.assertIn("kantrip._adapter_guard kaf", observed["contents"])
         self.assertEqual(0o700, observed["mode"])
 
@@ -358,12 +433,19 @@ class TestKafArgumentPolicy(unittest.TestCase):
             ["--brokers", "other:9092", "topics"],
             ["--brokers=other:9092", "topics"],
             ["-vb", "other:9092", "topics"],
+            ["-yvc", "other", "topics"],
             ["-c", "other", "topics"],
             ["--cluster=other", "topics"],
             ["--schema-registry", "http://other.invalid", "consume", "t"],
+            ["--via", "socks5://proxy.invalid:1080", "topics"],
+            ["topics", "--via=ssh://bastion.invalid"],
+            ["--kube-context", "other", "topics"],
+            ["topics", "--kube-namespace=other"],
             ["consume", "t", "-fb", "other:9092"],
+            ["consume", "t", "-0b", "other:9092"],
             # An option-like value is checked anyway: a rejection beats a bypass.
             ["consume", "t", "--raw", "-b", "other:9092"],
+            ["topics", "--sort", "--brokers=other:9092"],
         ):
             with (
                 self.subTest(arguments=arguments),
@@ -373,31 +455,55 @@ class TestKafArgumentPolicy(unittest.TestCase):
             ):
                 check_kaf_arguments("kaf", arguments)
 
-    def test_config_commands_are_rejected_because_they_save_the_loaded_config(self) -> None:
-        for arguments in (
-            ["config", "use-cluster", "kantrip"],
-            ["config", "ls"],
-            ["-v", "config", "add-cluster", "x"],
-            ["-t", "x", "config", "ls"],
+    def test_commands_that_change_config_or_leave_the_profile_are_rejected(self) -> None:
+        for arguments, message in (
+            (["config", "use-cluster", "kantrip"], "kaf config commands cannot change or save"),
+            (["config", "ls"], "kaf config commands"),
+            (["config", "view"], "kaf config commands"),
+            (["-v", "config", "add-cluster", "x"], "kaf config commands"),
+            (["-y", "config", "remove-cluster", "kantrip"], "kaf config commands"),
+            (["--noconfirm", "config", "edit"], "kaf config commands"),
+            (["--no-headers", "config", "get-clusters"], "kaf config commands"),
+            (["-o", "json", "config", "ls"], "kaf config commands"),
+            (["--color", "never", "config", "ls"], "kaf config commands"),
+            (["k8s", "ls"], "kaf k8s discovers clusters outside"),
+            (["-V", "k8s", "list", "-A"], "kaf k8s"),
+            (["desktop"], "kaf desktop starts an app outside"),
+            (["mcp", "install", "claude-code"], "kaf mcp install would save"),
+            (["mcp", "--allow-write", "install", "cursor"], "kaf mcp install"),
+            (["mcp", "--audit-log", "audit.jsonl", "install", "cursor"], "kaf mcp install"),
         ):
             with (
                 self.subTest(arguments=arguments),
-                self.assertRaisesRegex(AdapterError, "kaf config commands cannot change or save"),
+                self.assertRaisesRegex(AdapterError, message),
             ):
                 check_kaf_arguments("kaf", arguments)
 
-    def test_everyday_commands_and_resources_named_config_are_accepted(self) -> None:
+    def test_everyday_commands_and_resources_named_like_commands_are_accepted(self) -> None:
         for arguments in (
             ["topics"],
             ["-v", "topics"],
+            ["-vv", "-o", "json", "--no-headers", "topics"],
+            ["--color", "always", "--columns", "name,partitions", "--sort", "-name", "topics"],
+            ["--cache", "off", "consume", "orders"],
             ["consume", "orders", "-f", "-g", "group", "--offset", "oldest"],
-            ["consume", "orders", "-ooldest", "-kbob"],
+            ["consume", "orders", "-n", "10", "-ojsonl", "-kbob"],
             ["consume", "config"],
             ["topic", "describe", "config"],
-            ["produce", "orders", "-k", "key", "-H", "a:b"],
+            ["topic", "delete", "k8s", "-y"],
+            ["produce", "orders", "-k", "key", "-H", "a:b", "--partitioner", "sarama"],
             ["group", "describe", "-t", "config", "group"],
+            ["group", "commit", "g", "-t", "t", "-o", "latest", "--all-partitions", "--noconfirm"],
+            ["doctor"],
+            ["ui"],
+            ["mcp", "--allow-write", "--clusters", "kantrip"],
+            ["mcp", "tools"],
+            ["schemas"],
+            ["cache", "ls"],
             ["--help"],
+            ["--version"],
             ["topics", "--", "-b"],
+            ["mcp", "--", "install"],
         ):
             with self.subTest(arguments=arguments):
                 self.assertIsNone(check_kaf_arguments("kaf", arguments))

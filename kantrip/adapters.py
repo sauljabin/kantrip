@@ -451,11 +451,12 @@ KAF_ADAPTER = ClientAdapter(
     prepare_command=prepare_kaf_command,
     render_shim=render_kaf_shim,
     missing_command=_missing_kaf,
-    # The argument policy and one-cluster YAML follow v0.2.14.
+    # The argument policy follows v1.0.0, the Rust rewrite, which prints
+    # `kaf 1.0.0`; v0.2 printed `kaf version 0.2.14`, matched to name it.
     minimum_version=ReleaseGate(
-        "kaf", re.compile(r"\bkaf version v?(\d+)\.(\d+)\.(\d+)(\S*)"), (0, 2, 14)
+        "kaf", re.compile(r"\bkaf (?:version )?v?(\d+)\.(\d+)\.(\d+)(\S*)"), (1, 0, 0)
     ),
-    # kaf's token client uses Go's default trust store and cannot take the
+    # kafui reads the same configuration, and its token client cannot take the
     # profile's token-endpoint CA, so OAuth has no safe mapping.
     kafka_authentication=_KAFKA_AUTHENTICATION - {"oauth"},
     registry_check=require_kaf_registry,
