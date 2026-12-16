@@ -47,6 +47,7 @@ record = {{
     "home_entries": sorted(os.listdir(os.environ["HOME"])) if name == "kafui" else None,
     "umask": os.umask(0o022),
     "xdg_config_home": os.environ.get("XDG_CONFIG_HOME"),
+    "kaf_variables": sorted(key for key in os.environ if key.startswith("KAF_")),
     "kcl_variables": sorted(key for key in os.environ if key.startswith("KCL_")),
     "name": name,
     "profile": os.environ.get("KANTRIP_PROFILE"),
@@ -258,8 +259,9 @@ class VerifyInteractiveShellContract(unittest.TestCase):
         if record["name"] in KCAT_EXECUTABLES and "-Csvalue=avro" in record["argv"]:
             self.assertEqual(["-r", "http://registry.invalid:8081"], record["argv"][:2])
         if record["name"] == "kaf":
-            # kaf saves $HOME/.kaf/config whatever --config names.
-            self.assertEqual("/dev/null", record["home"])
+            # KAF_<OPTION> variables select another cluster or tunnel; none survives.
+            self.assertEqual([], record["kaf_variables"])
+            self.assertNotEqual("/dev/null", record["home"])
             self.assertIn("current-cluster: kantrip\n", record["config_contents"])
             self.assertIn(
                 "schema-registry-url: http://registry.invalid:8081\n",
@@ -450,7 +452,7 @@ def _adapter_commands() -> list[str]:
             "kaskade consumer -v registry",
             "kaskade producer --topic contract -v registry --registry use.schema.id=1",
             "kas consumer --topic linked-contract",
-            "kaf topics",
+            "env KAF_BROKERS=other.invalid:9092 KAF_CLUSTER=other kaf topics",
             "kafui get brokers",
             "env KCL_SEED_BROKERS=other.invalid:9092 KCL_NO_CONFIG_FILE=1 kcl topic list",
         )

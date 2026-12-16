@@ -11,7 +11,7 @@ from pathlib import Path
 from kantrip._files import write_exclusive_text
 from kantrip.adapter_policy import (
     JAVA_COMMANDS,
-    KAF_HOME,
+    KAF_ENVIRONMENT_PREFIX,
     KAFUI_UMASK,
     KCAT_CONFIG_VARIABLE,
     KCAT_SCHEMA_REGISTRY_SIGNAL,
@@ -19,6 +19,7 @@ from kantrip.adapter_policy import (
     KCL_ENVIRONMENT_PREFIX,
     AdapterError,
     ClientConfiguration,
+    kaf_configuration_missing,
     kafui_environment,
     require_kaskade_registry,
     require_kcat_registry,
@@ -133,16 +134,17 @@ esac
 
 
 def render_kaf_shim(name: str, executable: str, inputs: ShimInputs) -> str:
-    """Render a shim that selects kaf's private config under an unwritable home."""
+    """Render a shim that strips kaf's own variables and selects its private config."""
     kaf_config = inputs.configuration.kaf_config
     guard = ""
     if inputs.capability_error is not None:
         guard = _failure(inputs.capability_error)
     elif kaf_config is None:
-        guard = _failure("kaf requires a private configuration file")
+        guard = _failure(kaf_configuration_missing("kaf"))
     return f"""#!/bin/sh
 {guard}{_adapter_guard_command(name)}
-HOME={KAF_HOME} exec {shlex.quote(executable)} --config {shlex.quote(str(kaf_config))} "$@"
+{_unset_prefixed(KAF_ENVIRONMENT_PREFIX)}
+exec {shlex.quote(executable)} --config {shlex.quote(str(kaf_config))} "$@"
 """
 
 
@@ -153,7 +155,7 @@ def render_kafui_shim(name: str, executable: str, inputs: ShimInputs) -> str:
     if inputs.capability_error is not None:
         guard = _failure(inputs.capability_error)
     elif configuration.kaf_config is None or configuration.kafui_home is None:
-        guard = _failure("kafui requires a private configuration file and home")
+        guard = _failure(kaf_configuration_missing("kafui"))
     home = configuration.kafui_home or Path()
     variables = " ".join(
         f"{variable}={shlex.quote(value)}" for variable, value in kafui_environment(home).items()
@@ -175,9 +177,7 @@ def render_kcl_shim(name: str, executable: str, inputs: ShimInputs) -> str:
         guard = _failure("kcl requires a private configuration file")
     return f"""#!/bin/sh
 {guard}{_adapter_guard_command(name)}
-for kantrip_variable in $(env | sed -n 's/^\\({KCL_ENVIRONMENT_PREFIX}[A-Za-z0-9_]*\\)=.*/\\1/p'); do
-  unset "$kantrip_variable"
-done
+{_unset_prefixed(KCL_ENVIRONMENT_PREFIX)}
 export {KCL_CONFIG_PATH_VARIABLE}={shlex.quote(str(kcl_config))}
 exec {shlex.quote(executable)} "$@"
 """
@@ -220,6 +220,13 @@ def _registry_guard(require: Callable[[], RegistryConnection]) -> str:
     except AdapterError as error:
         return _failure(str(error))
     return ""
+
+
+def _unset_prefixed(prefix: str) -> str:
+    """Return shell lines that unset every exported variable whose name has `prefix`."""
+    return f"""for kantrip_variable in $(env | sed -n 's/^\\({prefix}[A-Za-z0-9_]*\\)=.*/\\1/p'); do
+  unset "$kantrip_variable"
+done"""
 
 
 def _failure(message: str) -> str:

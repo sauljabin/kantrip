@@ -941,16 +941,27 @@ The first command becomes:
 kaf --config /tmp/kantrip-SESSION/kaf.yaml topics
 ```
 
-Kafka OAuth profiles fail before launch, because kaf's token client can't use
-the profile's token-endpoint CA. An encrypted mTLS key is decrypted into a
+Kantrip supports kaf 1.0 and later. Kafka OAuth profiles fail before launch,
+because [kafui](#kafui) reads the same configuration and its token client can't
+use the profile's token-endpoint CA. An encrypted mTLS key is decrypted into a
 private session file, because kaf can't read encrypted keys.
 
-Kantrip rejects `--config`, `-b`/`--brokers`, `-c`/`--cluster`, and
-`--schema-registry`, and every `kaf config` command: kaf saves its cluster list
-to `~/.kaf/config` whatever `--config` names, which would copy the profile's
-credentials there. As a second guard, kaf runs with `HOME=/dev/null`, so any
-save fails before a file exists. Your own `~/.kaf/config` is never read or
-changed.
+kaf reads a secret that starts with `env:`, `cmd:`, `keyring:`, or
+`k8s-secret:` as a reference to resolve, so a profile whose Kafka or Registry
+password starts with one of them fails before kaf launches.
+
+Kantrip rejects the options that pick another connection: `--config`,
+`-b`/`--brokers`, `-c`/`--cluster`, `--schema-registry`, `--via`,
+`--kube-context`, and `--kube-namespace`. It also rejects every `kaf config`
+command, `kaf k8s`, which discovers clusters in Kubernetes, `kaf desktop`, which
+starts an app outside the session, and `kaf mcp install`, which would save the
+session's private configuration in another client's settings. kaf also reads
+`KAF_*` variables, such as `KAF_BROKERS` or `KAF_CLUSTER`, so Kantrip removes
+them before kaf starts. Your own `~/.kaf/config` is never read or changed.
+
+kaf keeps a cache of the records it reads in your cache directory, keyed by
+Kafka cluster ID, as it does outside Kantrip. Pass `--cache off` to keep a
+session's records out of it, and run `kaf cache clear` to remove them.
 
 When the profile has a Registry, kaf decodes Avro records in `consume` and
 encodes JSON input as Avro with `produce --avro-schema-id`:
@@ -1034,7 +1045,9 @@ there, such as its log, is readable only by you and is deleted with the session.
 
 Kantrip rejects `--config`, `-b`/`--brokers`, `-c`/`--cluster`, and
 `--schema-registry`. Kafka OAuth profiles fail before launch, as with kaf, and
-an encrypted mTLS key is decrypted into a private session file.
+an encrypted mTLS key is decrypted into a private session file. A password that
+kaf would read as a secret reference fails before kafui launches too, because
+both read the same configuration.
 
 With a Registry, kafui lists schemas and decodes Avro records. It reaches the
 Registry with the system CA store, so it supports a Confluent-compatible
@@ -1266,7 +1279,7 @@ variables and the session variables. A supported client run as a one-off
 command, such as `kantrip exec local -- kcat -L`, gets the session variables
 and just the file it reads, through its usual option or variable. Some clients
 also get variables of their own, described in their sections: [kcat](#kcat)
-gets `KCAT_CONFIG`, [kaf](#kaf) runs with `HOME=/dev/null`, [kafui](#kafui)
+gets `KCAT_CONFIG`, [kaf](#kaf) runs without `KAF_*` variables, [kafui](#kafui)
 runs with a private `HOME` and `XDG_CONFIG_HOME`, [kcl](#kcl) gets
 `KCL_CONFIG_PATH`, and [Kaskade](#kaskade) Registry OAuth gets `SSL_CERT_FILE`.
 With OAuth, only the Java tools get `KAFKA_OPTS` and `SCHEMA_REGISTRY_OPTS`.

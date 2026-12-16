@@ -63,11 +63,17 @@ runs:
         tar -xzf "$RUNNER_TEMP/confluent-${CONFLUENT_VERSION}.tar.gz" -C "$tool_root"
         ln -s "$(command -v kcat)" "$tool_root/bin/kafkacat"
         curl --fail --location --retry 3 \
-          "https://github.com/birdayz/kaf/releases/download/v${KAF_VERSION}/kaf_${KAF_VERSION}_Linux_x86_64.tar.gz" \
-          -o "$RUNNER_TEMP/kaf_${KAF_VERSION}_Linux_x86_64.tar.gz"
-        printf '%s  %s\n' "$KAF_LINUX_SHA256" "kaf_${KAF_VERSION}_Linux_x86_64.tar.gz" \
-          | (cd "$RUNNER_TEMP" && sha256sum --check -)
-        tar -xzf "$RUNNER_TEMP/kaf_${KAF_VERSION}_Linux_x86_64.tar.gz" -C "$tool_root/bin" kaf
+          "https://github.com/birdayz/kaf/releases/download/v${KAF_VERSION}/SHA256SUMS" \
+          -o "$RUNNER_TEMP/kaf_${KAF_VERSION}_SHA256SUMS"
+        curl --fail --location --retry 3 \
+          "https://github.com/birdayz/kaf/releases/download/v${KAF_VERSION}/kaf_v${KAF_VERSION}_linux_amd64.tar.gz" \
+          -o "$RUNNER_TEMP/kaf_v${KAF_VERSION}_linux_amd64.tar.gz"
+        # The release's SHA256SUMS must list the pinned digest, which the tarball matches.
+        (cd "$RUNNER_TEMP" \
+          && grep -Fx "${KAF_LINUX_SHA256}  kaf_v${KAF_VERSION}_linux_amd64.tar.gz" \
+            "kaf_${KAF_VERSION}_SHA256SUMS" \
+          | sha256sum --check -)
+        tar -xzf "$RUNNER_TEMP/kaf_v${KAF_VERSION}_linux_amd64.tar.gz" -C "$tool_root/bin" kaf
         curl --fail --location --retry 3 \
           "https://github.com/twmb/kcl/releases/download/v${KCL_VERSION}/kcl_linux_amd64.gz" \
           -o "$RUNNER_TEMP/kcl_linux_amd64.gz"

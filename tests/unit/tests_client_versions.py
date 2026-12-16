@@ -71,14 +71,15 @@ class TestClientFloors(unittest.TestCase):
         ),
         (
             "kaf",
-            ("kaf version 0.2.14 (Homebrew)\n", "kaf version 0.3.0 (abc1234)\n"),
+            ("kaf 1.0.0\n", "kaf 1.2.3\n"),
             (
+                # kaf 0.2 printed `kaf version`, so its release is named in the refusal.
                 (
-                    "kaf version 0.2.13 (Homebrew)\n",
-                    "kaf 0.2.13 is not supported; install kaf 0.2.14 or newer",
+                    "kaf version 0.2.14 (Homebrew)\n",
+                    "kaf 0.2.14 is not supported; install kaf 1.0.0 or newer",
                 ),
-                ("kaf version 0.2.15-rc1 (abc1234)\n", "kaf 0.2.15-rc1 is not supported"),
-                ("kaf version dev (none)\n", "could not verify the installed kaf version"),
+                ("kaf 1.0.1-rc1\n", "kaf 1.0.1-rc1 is not supported"),
+                ("kaf dev\n", "could not verify the installed kaf version"),
             ),
         ),
         (
@@ -158,7 +159,7 @@ class TestClientFloors(unittest.TestCase):
                     self._check(executable, output)
 
     def test_a_failed_version_run_cannot_be_verified(self) -> None:
-        failed = subprocess.CompletedProcess(["kaf", "--version"], 1, "kaf version 0.2.14\n", "")
+        failed = subprocess.CompletedProcess(["kaf", "--version"], 1, "kaf 1.0.0\n", "")
         with (
             patch("kantrip.adapters.shutil.which", return_value="/opt/bin/kaf"),
             patch("kantrip.adapters.subprocess.run", return_value=failed),

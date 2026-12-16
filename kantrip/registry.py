@@ -11,6 +11,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from kantrip.kafka import (
     KafkaProfileError,
+    kaf_reads_literally,
     validate_ca_bundle,
     validate_client_certificate,
     validate_client_identity,
@@ -290,19 +291,21 @@ def kaskade_registry_properties(
 
 
 def kaf_registry_fields(connection: RegistryConnection) -> dict[str, Any]:
-    """Render the Registry fields of one kaf v0.2.14 cluster entry.
+    """Render the Registry fields of one cluster entry for kaf 1.0 and kafui.
 
-    kaf decodes and encodes Avro through Go's default HTTP transport, so it has
-    system trust only and no mapping for a custom CA, a token or a certificate.
+    Kantrip maps only what kafui's Go client, which reads kaf 0.2's fields,
+    supports too: system trust and Basic at most.
     """
     if connection.provider != CONFLUENT_PROVIDER:
         raise RegistryProfileError("kaf requires a Confluent-compatible Registry profile")
     if connection.ca_certificates is not None:
-        raise RegistryProfileError("kaf reaches the Registry with system trust only")
+        raise RegistryProfileError("kaf gets the Registry with system CA trust only")
     fields: dict[str, Any] = {"schema-registry-url": connection.url}
     if connection.auth_type == "basic":
         if connection.username is None or connection.password is None:
             raise RegistryProfileError("Registry Basic credentials are not resolved")
+        if not kaf_reads_literally(connection.password):
+            raise RegistryProfileError("kaf would read the Registry password as a secret reference")
         fields["schema-registry-credentials"] = {
             "username": connection.username,
             "password": connection.password.reveal(),

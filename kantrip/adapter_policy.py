@@ -14,9 +14,10 @@ from pathlib import Path
 from kantrip.registry import CONFLUENT_PROVIDER, RegistryConnection
 
 KAF_EXECUTABLES = frozenset({"kaf"})
-# kaf saves `$HOME/.kaf/config` whatever `--config` names; under this home the save
-# fails before any file exists, so profile credentials can never reach it.
-KAF_HOME = "/dev/null"
+# kaf reads `KAF_<OPTION>` for its global options, including the cluster,
+# brokers, Registry, tunnel, and configuration file, and `KAF_KUBECTL_PLUGIN`
+# makes it discover clusters in Kubernetes; children run without any of them.
+KAF_ENVIRONMENT_PREFIX = "KAF_"
 KAFUI_EXECUTABLES = frozenset({"kafui"})
 # kafui reads `$HOME/.config/kafui/config.yaml`, which can define whole clusters,
 # and its preferences from `$XDG_CONFIG_HOME`; a missing file is fine, an
@@ -188,10 +189,12 @@ _KASKADE_PRODUCER_REGISTRY_PROPERTIES = frozenset(
 
 
 @dataclass(frozen=True)
-class _CobraOptions:
-    """One cobra client's profile-owned options and the options that take no value.
+class _ClientOptions:
+    """One client's profile-owned options and the options that take no value.
 
-    Every other short option takes a value, which ends a combined group.
+    kafui (cobra) and kaf (clap) share this grammar: every other short option
+    takes a value, which ends a combined group, and every other long option
+    without `=` takes the next argument.
     """
 
     client: str
@@ -201,22 +204,55 @@ class _CobraOptions:
     boolean_long: frozenset[str]
 
 
-# kaf v0.2.14 (cmd/kaf) and kafui v0.1.38 (cmd/kafui) share the persistent options
-# that select a cluster or configuration.
-_KAF_FAMILY_CONNECTION_OPTIONS = frozenset(
-    {"--config", "--brokers", "--cluster", "--schema-registry"}
-)
 _KAF_FAMILY_CONNECTION_SHORT_OPTIONS = {"b": "--brokers", "c": "--cluster"}
-_KAF_OPTIONS = _CobraOptions(
+# kaf v1.0.0 (crates/kaf-cli/src/main.rs): global options that select a cluster,
+# configuration, Registry, tunnel, or Kubernetes discovery; the global flags,
+# the short flags of every command, and the `mcp` flags, so the command after
+# them is found as clap finds it.
+_KAF_OPTIONS = _ClientOptions(
     "kaf",
-    _KAF_FAMILY_CONNECTION_OPTIONS,
+    frozenset(
+        {
+            "--config",
+            "--brokers",
+            "--cluster",
+            "--schema-registry",
+            "--via",
+            "--kube-context",
+            "--kube-namespace",
+        }
+    ),
     _KAF_FAMILY_CONNECTION_SHORT_OPTIONS,
-    frozenset("fhv"),
-    frozenset({"--follow", "--help", "--verbose", "--version"}),
+    frozenset("0fhvyV"),
+    frozenset(
+        {
+            "--all-clusters",
+            "--allow-admin",
+            "--allow-write",
+            "--follow",
+            "--help",
+            "--no-headers",
+            "--noconfirm",
+            "--verbose",
+            "--version",
+            "--yes",
+        }
+    ),
 )
-_KAFUI_OPTIONS = _CobraOptions(
+# kaf commands that change kaf's configuration, discover clusters outside the
+# profile, or start an app outside the session; `mcp install` saves the
+# session's private configuration path in another client's settings.
+_KAF_REJECTED_COMMANDS = {
+    "config": "kaf config commands cannot change or save the selected Kantrip profile",
+    "k8s": "kaf k8s discovers clusters outside the selected Kantrip profile",
+    "desktop": "kaf desktop starts an app outside the Kantrip session",
+}
+_KAF_MCP_INSTALL = ("mcp", "install")
+# kafui v0.1.38 (cmd/kafui) reads kaf 0.2's configuration and its persistent
+# options that select a cluster or configuration.
+_KAFUI_OPTIONS = _ClientOptions(
     "kafui",
-    _KAF_FAMILY_CONNECTION_OPTIONS,
+    frozenset({"--config", "--brokers", "--cluster", "--schema-registry"}),
     _KAF_FAMILY_CONNECTION_SHORT_OPTIONS,
     frozenset("hv"),
     frozenset({"--help", "--mock", "--read-only", "--verbose"}),
@@ -286,7 +322,7 @@ def check_kaskade_arguments(executable: str, arguments: Sequence[str]) -> str | 
 
 
 def check_kaf_arguments(executable: str, arguments: Sequence[str]) -> str | None:
-    """Reject kaf options and `config` commands that replace or persist the profile."""
+    """Reject kaf options and commands that replace, persist, or leave the profile."""
     del executable
     _reject_kaf_overrides(arguments)
     return None
@@ -295,7 +331,7 @@ def check_kaf_arguments(executable: str, arguments: Sequence[str]) -> str | None
 def check_kafui_arguments(executable: str, arguments: Sequence[str]) -> str | None:
     """Reject kafui options that select another cluster, broker, or configuration."""
     del executable
-    _reject_cobra_overrides(_KAFUI_OPTIONS, arguments)
+    _reject_option_overrides(_KAFUI_OPTIONS, arguments)
     return None
 
 
@@ -379,6 +415,18 @@ def prepare_kaskade_command(
     ]
 
 
+def kaf_configuration_missing(name: str) -> str:
+    """Explain why a session has no kaf configuration for kaf or kafui.
+
+    The capability checks run first, so the only profile left without one has a
+    password that kaf would read as a secret reference.
+    """
+    return (
+        f"{name} cannot use this profile: kaf reads a password that starts with "
+        "env:, cmd:, keyring:, or k8s-secret: as a secret reference"
+    )
+
+
 def prepare_kaf_command(
     prepared: list[str],
     configuration: ClientConfiguration,
@@ -388,7 +436,7 @@ def prepare_kaf_command(
     del registry
     _reject_kaf_overrides(prepared[1:])
     if configuration.kaf_config is None:
-        raise AdapterError("kaf requires a private configuration file")
+        raise AdapterError(kaf_configuration_missing("kaf"))
     return [prepared[0], "--config", str(configuration.kaf_config), *prepared[1:]]
 
 
@@ -399,9 +447,9 @@ def prepare_kafui_command(
 ) -> list[str]:
     """Select the private kaf configuration, which kafui reads as its only cluster."""
     del registry
-    _reject_cobra_overrides(_KAFUI_OPTIONS, prepared[1:])
+    _reject_option_overrides(_KAFUI_OPTIONS, prepared[1:])
     if configuration.kaf_config is None or configuration.kafui_home is None:
-        raise AdapterError("kafui requires a private configuration file and home")
+        raise AdapterError(kaf_configuration_missing("kafui"))
     return [prepared[0], "--config", str(configuration.kaf_config), *prepared[1:]]
 
 
@@ -443,9 +491,9 @@ def prepare_java_environment(
 def prepare_kaf_environment(
     environment: MutableMapping[str, str], configuration: ClientConfiguration
 ) -> None:
-    """Run kaf under a home where its `~/.kaf/config` save fails."""
+    """Strip kaf's own variables, which select another cluster or configuration."""
     del configuration
-    environment["HOME"] = KAF_HOME
+    _strip_prefixed(environment, KAF_ENVIRONMENT_PREFIX)
 
 
 def kafui_environment(home: Path) -> dict[str, str]:
@@ -458,7 +506,7 @@ def prepare_kafui_environment(
 ) -> None:
     """Run kafui under its empty private home, so the user's kafui settings stay out."""
     if configuration.kafui_home is None:
-        raise AdapterError("kafui requires a private configuration file and home")
+        raise AdapterError(kaf_configuration_missing("kafui"))
     environment.update(kafui_environment(configuration.kafui_home))
 
 
@@ -468,8 +516,7 @@ def prepare_kcl_environment(
     """Strip kcl's own overrides and select the private configuration file."""
     if configuration.kcl_config is None:
         raise AdapterError("kcl requires a private configuration file")
-    for name in [name for name in environment if name.startswith(KCL_ENVIRONMENT_PREFIX)]:
-        del environment[name]
+    _strip_prefixed(environment, KCL_ENVIRONMENT_PREFIX)
     environment[KCL_CONFIG_PATH_VARIABLE] = str(configuration.kcl_config)
 
 
@@ -506,7 +553,7 @@ def require_kcat_registry(name: str, registry: RegistryConnection | None) -> Reg
 
 
 def require_kaf_registry(registry: RegistryConnection) -> RegistryConnection:
-    """Require a Registry that kaf's Go client reaches with system trust and Basic at most."""
+    """Require a Registry that kaf's configuration, shared with kafui, can map."""
     return _require_kaf_family_registry("kaf", registry)
 
 
@@ -523,7 +570,7 @@ def _require_kaf_family_registry(name: str, registry: RegistryConnection) -> Reg
         )
     if connection.ca_certificates is not None:
         raise AdapterError(
-            f"{name} trusts only the system CA store for the Registry; "
+            f"{name} gets the Registry with system CA trust only; "
             "profiles with a custom Registry CA are not supported"
         )
     return connection
@@ -593,15 +640,27 @@ def _safe_kaskade_property(command: str, option: str, value: str) -> bool:
     )
 
 
+def _strip_prefixed(environment: MutableMapping[str, str], prefix: str) -> None:
+    for name in [name for name in environment if name.startswith(prefix)]:
+        del environment[name]
+
+
 def _reject_kaf_overrides(arguments: Sequence[str]) -> None:
-    if _reject_cobra_overrides(_KAF_OPTIONS, arguments) == "config":
+    command = _reject_option_overrides(_KAF_OPTIONS, arguments)
+    if command in _KAF_REJECTED_COMMANDS:
         raise AdapterError(
-            "kaf config commands cannot change or save the selected Kantrip profile; "
-            "Kantrip selects the cluster for this session"
+            f"{_KAF_REJECTED_COMMANDS[command]}; Kantrip selects the cluster for this session"
+        )
+    # Any `install` after `mcp` counts, even an option's value: a rejection beats a bypass.
+    options = arguments[: arguments.index("--")] if "--" in arguments else arguments
+    if command == _KAF_MCP_INSTALL[0] and _KAF_MCP_INSTALL[1] in options:
+        raise AdapterError(
+            "kaf mcp install would save this session's private configuration in another "
+            "client's settings; run kaf mcp through kantrip exec instead"
         )
 
 
-def _reject_cobra_overrides(options: _CobraOptions, arguments: Sequence[str]) -> str | None:
+def _reject_option_overrides(options: _ClientOptions, arguments: Sequence[str]) -> str | None:
     """Reject profile-owned options and return the first command, if any."""
     command: str | None = None
     takes_value = False
@@ -622,14 +681,14 @@ def _reject_cobra_overrides(options: _CobraOptions, arguments: Sequence[str]) ->
             takes_value = "=" not in argument and name not in options.boolean_long
             continue
         if argument.startswith("-") and len(argument) > 1:
-            takes_value = _cobra_short_group_takes_value(options, argument[1:])
+            takes_value = _short_group_takes_value(options, argument[1:])
             continue
         if command is None:
             command = argument
     return command
 
 
-def _cobra_short_group_takes_value(options: _CobraOptions, group: str) -> bool:
+def _short_group_takes_value(options: _ClientOptions, group: str) -> bool:
     for index, option in enumerate(group):
         if option in options.connection_short:
             name = options.connection_short[option]
@@ -870,6 +929,7 @@ __all__ = [
     "KAFKA_TOPICS_EXECUTABLES",
     "KAFUI_EXECUTABLES",
     "KAFUI_UMASK",
+    "KAF_ENVIRONMENT_PREFIX",
     "KASKADE_EXECUTABLES",
     "KCAT_CONFIG_VARIABLE",
     "KCAT_EXECUTABLES",
@@ -890,6 +950,7 @@ __all__ = [
     "check_kcat_arguments",
     "check_kcl_arguments",
     "java_option_variables",
+    "kaf_configuration_missing",
     "kafui_environment",
     "prepare_java_command",
     "prepare_java_environment",

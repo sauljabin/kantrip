@@ -13,7 +13,7 @@ SUPPORTED_VERSION_OUTPUTS = {
         "builtin.features=ssl,sasl,sasl_scram,sasl_oauthbearer,oidc)\n"
     ),
     "Kaskade": "kaskade, version 6.0.0\n",
-    "kaf": "kaf version 0.2.14 (Homebrew)\n",
+    "kaf": "kaf 1.0.0\n",
     "kcl": "kcl version v0.20.0\n",
     # kafui's gate reads the module line of its embedded Go build information.
     "kafui": "mod\tgithub.com/Benny93/kafui\tv0.1.38\t\n",

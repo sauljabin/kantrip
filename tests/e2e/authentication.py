@@ -165,7 +165,7 @@ REGISTRY_CASES = (
         "basic",
         "KANTRIP_SANDBOX_SCHEMA_REGISTRY_BASIC_USERNAME",
         "KANTRIP_SANDBOX_SCHEMA_REGISTRY_BASIC_PASSWORD",
-        kaf_family_refusal="trusts only the system CA store for the Registry",
+        kaf_family_refusal="gets the Registry with system CA trust only",
     ),
     RegistryAuthCase(
         "schema-registry-oauth",

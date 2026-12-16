@@ -36,6 +36,7 @@ from kantrip.kafka import (
     KafkaProfileError,
     java_properties,
     kaf_cluster,
+    kaf_reads_literally,
     kafka_connection,
     kcl_config,
     librdkafka_properties,
@@ -524,9 +525,11 @@ def _plan_kaf_config(
     """Plan kaf's one-cluster config; a profile kaf cannot map gets none.
 
     Kafka OAuth and a Registry beyond Confluent with system trust and Basic at
-    most have no kaf mapping; the capability gate refuses kaf before launch.
+    most have no kaf mapping; the capability gate refuses kaf before launch. A
+    Kafka password that kaf would read as a secret reference gets none either,
+    so kaf and kafui refuse it when they launch.
     """
-    if kafka.auth_type == "oauth":
+    if kafka.auth_type == "oauth" or not kaf_reads_literally(kafka.password):
         return None
     try:
         registry_fields = kaf_registry_fields(registry) if registry is not None else {}
