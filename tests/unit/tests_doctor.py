@@ -15,6 +15,7 @@ from kantrip.doctor import (
     PYTHON_MINIMUM,
     DoctorCheck,
     DoctorReport,
+    _check_platform,
     _check_python,
     run_doctor,
 )
@@ -656,6 +657,25 @@ class TestDoctorPythonRange(unittest.TestCase):
                 "error",
                 "Python version is not supported (3.9.18); use Python 3.11 through 3.15",
             ),
+            check,
+        )
+
+
+class TestDoctorPlatform(unittest.TestCase):
+    def test_macos_and_linux_are_supported(self) -> None:
+        for platform_name in ("darwin", "linux"):
+            with self.subTest(platform_name), patch("kantrip.doctor.sys.platform", platform_name):
+                self.assertEqual(
+                    DoctorCheck("success", f"Platform is supported ({platform_name})"),
+                    _check_platform(),
+                )
+
+    def test_other_platforms_are_reported(self) -> None:
+        with patch("kantrip.doctor.sys.platform", "win32"):
+            check = _check_platform()
+
+        self.assertEqual(
+            DoctorCheck("warning", "Platform is not currently supported (win32)"),
             check,
         )
 

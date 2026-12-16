@@ -66,11 +66,11 @@ pre-release sections below; their exact-wheel release E2E remains mandatory.
   candidate wheel, pinned released clients, and the native platform credential
   store rather than Kantrip's development environment.
 - [ ] Confirm successful [CI](.github/workflows/main.yml) for the final candidate,
-  including the supported Python and Linux/macOS matrix and packaging jobs.
-  Confirm a separate full [E2E acceptance](.github/workflows/e2e.yml) run for
-  the candidate commit; pull-request CI runs it only on a fresh `run-e2e` label
-  event, while `main` skips non-runtime-only pushes. Refresh evidence for
-  changes made during release preparation. The tag workflow always runs E2E
+  including the supported Python matrix and packaging jobs. Confirm a separate
+  full [E2E acceptance](.github/workflows/e2e.yml) run for the candidate commit;
+  pull-request CI runs it only on a fresh `run-e2e` label event, while `main`
+  skips non-runtime-only pushes. Refresh evidence for changes made during
+  release preparation. The tag workflow always runs E2E
   against the exact release wheel, even for documentation-only changes.
 - [ ] Build and verify the wheel and source distribution using
   [Build](DEVELOPMENT.md#build). Install the wheel in an

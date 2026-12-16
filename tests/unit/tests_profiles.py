@@ -1408,6 +1408,20 @@ class TestProfiles(unittest.TestCase):
                 load_profiles(path)
 
 
+class TestWritableConnectionDurability(unittest.TestCase):
+    def test_full_fsync_is_enabled_only_on_macos(self) -> None:
+        for platform_name, expected in (("darwin", 1), ("linux", 0)):
+            with (
+                self.subTest(platform_name),
+                tempfile.TemporaryDirectory() as directory,
+                patch("kantrip.profile_storage.sys.platform", platform_name),
+                closing(
+                    storage_module.connect(Path(directory) / "profiles.db", writable=True)
+                ) as connection,
+            ):
+                self.assertEqual(expected, connection.execute("PRAGMA fullfsync").fetchone()[0])
+
+
 class TestVaultGuidance(unittest.TestCase):
     """Vault problems reach the user as guidance, not a generic credential error (#41)."""
 
