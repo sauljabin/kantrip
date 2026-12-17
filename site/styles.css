@@ -719,6 +719,14 @@ pre {
   font: 700 1rem var(--mono);
 }
 
+.clients dt a {
+  color: inherit;
+}
+
+.clients dt a:hover {
+  color: var(--link);
+}
+
 .clients dd {
   margin: 0.25rem 0 0;
 }
